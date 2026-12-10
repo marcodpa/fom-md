@@ -86,7 +86,8 @@ export function soloRecepcion(v, ahora = Date.now()) {
  *                   Si lo único al día es la recepción del equipo (`soloRecepcion`), basta con
  *                   que la posición tenga 5 min: la trama no confirma dónde está ni si se mueve.
  *   reportando    → mensaje y posición recientes. Verde. Solo aquí hay marcha:
- *                   «En marcha» con ≥3 km/h o `motionState` en_marcha; si no, «Detenida».
+ *                   Con velocidad o estado de marcha medido se indica si se mueve.
+ *                   Si faltan ambos, el GPS reporta posición pero no confirma la marcha.
  *
  * Devuelve { clave, etiqueta, texto, color, tono, ultimoReporte, posicionEn, hace, marcha, velocidadKmh }.
  * `etiqueta` es el nombre corto («Sin señal»); `texto`, el de la pastilla («Sin señal · hace 12 min»).
@@ -107,8 +108,11 @@ export function estadoSenal(v, ahora = Date.now()) {
     const ultima = posicionEn ? `última ${haceCuanto(posicionEn, ahora)}` : 'nunca'
     return pinta('sin_ubicacion', ETIQUETA.conexion.sin_ubicacion, `${ETIQUETA.conexion.sin_ubicacion} · ${ultima}`)
   }
-  const vel = Number.isFinite(v?.velocidadKmh) ? v.velocidadKmh : null
-  const marcha = (vel != null && vel >= VEL_MARCHA_KMH) || v?.estadoMarcha === 'en_marcha' ? 'en_marcha' : 'parada'
+  const vel = Number.isFinite(v?.velocidadKmh) && v.velocidadKmh >= 0 ? v.velocidadKmh : null
+  const marcha = vel != null
+    ? (vel >= VEL_MARCHA_KMH ? 'en_marcha' : 'parada')
+    : (Object.hasOwn(COLOR.marcha_estado, v?.estadoMarcha) ? v.estadoMarcha : null)
+  if (!marcha) return { ...pinta('reportando', 'Sin velocidad GPS'), color: 'gris', tono: TONO.gris }
   // Con señal, el color dice la marcha: verde en marcha, azul detenida (no dos verdes iguales).
   const color = COLOR.marcha_estado[marcha]
   return { ...pinta('reportando', ETIQUETA.marcha_estado[marcha]), color, tono: TONO[color], marcha, velocidadKmh: vel }
@@ -116,6 +120,14 @@ export function estadoSenal(v, ahora = Date.now()) {
 
 /** ¿Se ve la unidad callada o sin equipo? (gris en mapa y listas). */
 export const esCallada = (s) => s?.clave === 'sin_senal' || s?.clave === 'sin_gps'
+
+/** El contacto del motor viene de la última posición válida, independientemente de su velocidad. */
+export function textoMotor(ignition, senal, ahora = Date.now()) {
+  if (senal?.clave !== 'reportando' || msSinReportar(senal.posicionEn, ahora) >= SIN_SENAL_MS) return null
+  if (ignition === true) return 'Encendido'
+  if (ignition === false) return 'Apagado'
+  return null
+}
 
 /**
  * La unidad con su señal al día (`senal`), recalculada a la hora de ahora para que pase sola a
